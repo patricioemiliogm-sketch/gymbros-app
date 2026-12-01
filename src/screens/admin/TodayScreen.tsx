@@ -2,9 +2,10 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { BarChart } from '../../components/BarChart';
 import { Icon } from '../../components/Icon';
 import { Body, Card, Chip, Label, Row, Screen, Title } from '../../components/ui';
-import { api, Today, tz } from '../../lib/api';
+import { api, Today, Traffic, tz } from '../../lib/api';
 import { clp, daysUntil, occupancyLevel, time } from '../../lib/format';
 import type { AdminStackParams } from '../../navigation/RootNavigator';
 import { colors, fonts } from '../../theme';
@@ -13,11 +14,14 @@ import { colors, fonts } from '../../theme';
 export default function TodayScreen() {
   const nav = useNavigation<NativeStackNavigationProp<AdminStackParams>>();
   const [d, setD] = useState<Today | null>(null);
+  const [traffic, setTraffic] = useState<Traffic | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      setD(await api<Today>(`/api/admin/today?tz=${tz()}`));
+      const [today, tr] = await Promise.all([api<Today>(`/api/admin/today?tz=${tz()}`), api<Traffic>(`/api/admin/traffic?tz=${tz()}`)]);
+      setD(today);
+      setTraffic(tr);
     } catch {}
   }, []);
 
@@ -73,6 +77,28 @@ export default function TodayScreen() {
               <Body style={{ color: colors.muted, fontSize: 12 }}>Define el aforo máximo en Planes y ajustes para ver el porcentaje.</Body>
             )}
           </Card>
+
+          {traffic ? (
+            <Pressable onPress={() => nav.navigate('Traffic')} accessibilityRole="button">
+              <Card>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Label style={{ color: colors.accent }}>ENTRADAS POR HORA · HOY</Label>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <Text style={st.link}>Ver gráficos</Text>
+                    <Icon name="chevron" size={16} color={colors.accent} strokeWidth={2} />
+                  </View>
+                </View>
+                <BarChart
+                  values={traffic.hourly.slice(5)}
+                  labels={traffic.hourly.slice(5).map((_, i) => ((i + 5) % 3 === 0 ? `${i + 5}h` : ''))}
+                  highlight={traffic.peak_hour != null && traffic.peak_hour >= 5 ? traffic.peak_hour - 5 : null}
+                  average={traffic.avg_hourly ? traffic.avg_hourly.slice(5) : null}
+                  height={90}
+                  accessibilityLabel="Entradas por hora de hoy"
+                />
+              </Card>
+            </Pressable>
+          ) : null}
 
           <View style={{ flexDirection: 'row', gap: 10 }}>
             {tiles.map((t) => (
@@ -166,4 +192,5 @@ const st = StyleSheet.create({
     backgroundColor: colors.accentFaint,
   },
   alertText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.text },
+  link: { fontFamily: fonts.semibold, fontSize: 12, color: colors.accent },
 });

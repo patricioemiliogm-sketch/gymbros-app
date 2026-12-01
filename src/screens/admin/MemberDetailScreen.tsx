@@ -53,7 +53,14 @@ export default function MemberDetailScreen({ route, navigation }: NativeStackScr
     setBusy('in');
     try {
       const r = await api<CheckinResult>(`/api/admin/users/${id}/checkin`, { method: 'POST' });
-      notify(r.ok ? 'Entrada registrada' : 'Acceso denegado', r.ok ? `${r.name} ya puede entrenar.` : r.reason ?? '');
+      notify(
+        r.ok ? (r.already ? 'Ya estaba registrado' : 'Entrada registrada') : 'Acceso denegado',
+        r.ok
+          ? r.already
+            ? `${r.name} entró hace menos de 70 minutos. No se cuenta dos veces.`
+            : `${r.name} ya puede entrenar.`
+          : (r.reason ?? ''),
+      );
       load();
     } catch (e) {
       notify('Error', errorText(e));

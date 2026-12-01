@@ -313,12 +313,18 @@ async function registerCheckin(env: Env, userId: string, by: string | null) {
   if (u.plan_until && u.plan_until < new Date().toISOString().slice(0, 10)) {
     return { ok: false, name: u.full_name, reason: `Plan vencido el ${u.plan_until}` };
   }
+  // Si ya entró hace menos de 70 minutos, sigue "dentro": no se cuenta dos veces
+  const recent = await env.DB.prepare('SELECT created_at FROM checkins WHERE user_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 1')
+    .bind(userId, new Date(Date.now() - STAY_MIN * 60000).toISOString())
+    .first<{ created_at: string }>();
+  if (recent) return { ok: true, already: true, since: recent.created_at, name: u.full_name, plan: u.plan, plan_until: u.plan_until };
   await env.DB.prepare('INSERT INTO checkins (id, user_id, scanned_by, created_at) VALUES (?, ?, ?, ?)').bind(uid(), userId, by, now()).run();
   return { ok: true, name: u.full_name, plan: u.plan, plan_until: u.plan_until };
 }
 
-// Personas en el gym ahora: socios distintos que entraron en los últimos 90 minutos
-const STAY_MIN = 90;
+// Cada entrada cuenta como "dentro del gym" durante 70 minutos y después se libera sola.
+// El registro de la entrada (con hora y minuto) queda guardado para siempre.
+const STAY_MIN = 70;
 async function occupancy(env: Env) {
   const since = new Date(Date.now() - STAY_MIN * 60000).toISOString();
   const row = await env.DB.prepare('SELECT COUNT(DISTINCT user_id) AS n FROM checkins WHERE created_at >= ?').bind(since).first<{ n: number }>();
@@ -564,6 +570,91 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
         sales_month_count: Number(sales?.n ?? 0),
         expiring: expiring.results.map(publicUser),
         recent: recent.results,
+      });
+    }
+
+    // Afluencia: entradas por hora, gente dentro durante el día, últimos 30 días y promedio
+    if (path === '/api/admin/traffic' && m === 'GET') {
+      const DAY = 86400000;
+      const todayKey = localDayKey(now(), tz);
+      const asked = url.searchParams.get('date') ?? '';
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked <= todayKey ? asked : todayKey;
+      const dayStart = new Date(date + 'T00:00:00Z').getTime() + tz * 60000; // medianoche local en UTC
+      const isToday = date === todayKey;
+      const iso = (ms: number) => new Date(ms).toISOString();
+
+      // Entradas del día (más 70 min antes, para saber quién seguía dentro a medianoche)
+      const { results: rows } = await env.DB.prepare(
+        'SELECT user_id, created_at FROM checkins WHERE created_at >= ? AND created_at < ? ORDER BY created_at',
+      )
+        .bind(iso(dayStart - STAY_MIN * 60000), iso(dayStart + DAY))
+        .all<{ user_id: string; created_at: string }>();
+      const pts = rows.map((r) => ({ u: r.user_id, t: new Date(r.created_at).getTime() }));
+      const inDay = pts.filter((p) => p.t >= dayStart);
+
+      const hourly = Array(24).fill(0) as number[];
+      inDay.forEach((p) => hourly[Math.min(23, Math.floor((p.t - dayStart) / 3600000))]++);
+
+      // Gente dentro del gym cada 15 minutos
+      const STEP = 15 * 60000;
+      const end = isToday ? Math.min(Date.now(), dayStart + DAY) : dayStart + DAY - STEP;
+      const timeline: { minute: number; n: number }[] = [];
+      let maxOcc = { n: 0, minute: 0 };
+      for (let t = dayStart; t <= end; t += STEP) {
+        const inside = new Set(pts.filter((p) => p.t <= t && p.t > t - STAY_MIN * 60000).map((p) => p.u)).size;
+        const minute = Math.round((t - dayStart) / 60000);
+        timeline.push({ minute, n: inside });
+        if (inside > maxOcc.n) maxOcc = { n: inside, minute };
+      }
+
+      // Últimos 30 días (terminando en la fecha elegida)
+      const from30 = dayStart - 29 * DAY;
+      const { results: r30 } = await env.DB.prepare('SELECT created_at FROM checkins WHERE created_at >= ? AND created_at < ?')
+        .bind(iso(from30), iso(dayStart + DAY))
+        .all<{ created_at: string }>();
+      const perDay = new Map<string, number>();
+      r30.forEach((r) => {
+        const k = localDayKey(r.created_at, tz);
+        perDay.set(k, (perDay.get(k) ?? 0) + 1);
+      });
+      const last30 = Array.from({ length: 30 }, (_, i) => {
+        const k = new Date(new Date(date + 'T00:00:00Z').getTime() - (29 - i) * DAY).toISOString().slice(0, 10);
+        return { date: k, entries: perDay.get(k) ?? 0 };
+      });
+
+      // Promedio por hora del mismo día de la semana (últimas 8 semanas con datos)
+      const { results: r8 } = await env.DB.prepare('SELECT created_at FROM checkins WHERE created_at >= ? AND created_at < ?')
+        .bind(iso(dayStart - 56 * DAY), iso(dayStart))
+        .all<{ created_at: string }>();
+      const sums = Array(24).fill(0) as number[];
+      const weeks = new Set<string>();
+      const weekday = new Date(date + 'T00:00:00Z').getUTCDay();
+      r8.forEach((r) => {
+        const local = new Date(new Date(r.created_at).getTime() - tz * 60000);
+        if (local.getUTCDay() !== weekday) return;
+        weeks.add(local.toISOString().slice(0, 10));
+        sums[local.getUTCHours()]++;
+      });
+      const avgHourly = weeks.size ? sums.map((x) => Math.round((x / weeks.size) * 10) / 10) : null;
+
+      const peak = hourly.reduce((best, n, h) => (n > hourly[best] ? h : best), 0);
+      const cap = await env.DB.prepare("SELECT value FROM settings WHERE key = 'capacity'").first<{ value: string }>();
+      return json({
+        date,
+        today: todayKey,
+        is_today: isToday,
+        stay_min: STAY_MIN,
+        capacity: cap ? Number(cap.value) || null : null,
+        total_entries: inDay.length,
+        unique_people: new Set(inDay.map((p) => p.u)).size,
+        now_inside: isToday ? (await occupancy(env)).now : null,
+        hourly,
+        peak_hour: inDay.length ? peak : null,
+        occupancy: timeline,
+        max_occupancy: maxOcc,
+        avg_hourly: avgHourly,
+        weeks_in_avg: weeks.size,
+        last30,
       });
     }
 

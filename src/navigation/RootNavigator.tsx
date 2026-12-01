@@ -30,6 +30,7 @@ import AdminClassesScreen from '../screens/admin/AdminClassesScreen';
 import RoutineEditorScreen from '../screens/admin/RoutineEditorScreen';
 import TodayScreen from '../screens/admin/TodayScreen';
 import PlansScreen from '../screens/admin/PlansScreen';
+import TrafficScreen from '../screens/admin/TrafficScreen';
 import { isConfigured } from '../lib/api';
 
 export type AuthStackParams = { Welcome: undefined; Login: undefined; Register: undefined };
@@ -44,6 +45,7 @@ export type AdminTabParams = { Hoy: undefined; Socios: undefined; AdminClases: u
 export type AdminStackParams = {
   AdminTabs: NavigatorScreenParams<AdminTabParams> | undefined;
   Plans: undefined;
+  Traffic: undefined;
   MemberDetail: { id: string };
   CreateMember: undefined;
   RoutineEditor: { id: string; name: string };
@@ -111,6 +113,7 @@ function AdminApp() {
       <AdminStack.Screen name="CreateMember" component={CreateMemberScreen} options={{ title: 'Nueva cuenta' }} />
       <AdminStack.Screen name="RoutineEditor" component={RoutineEditorScreen} options={{ title: 'Rutina' }} />
       <AdminStack.Screen name="Plans" component={PlansScreen} options={{ title: 'Planes y ajustes' }} />
+      <AdminStack.Screen name="Traffic" component={TrafficScreen} options={{ title: 'Afluencia' }} />
     </AdminStack.Navigator>
   );
 }

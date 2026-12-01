@@ -192,4 +192,45 @@ assert.equal((await call('GET', '/api/me/lifts?exercise=Press%20banca', undefine
 await call('DELETE', `/api/me/lifts/${r.data[0].id}`, undefined, pedro);
 assert.equal((await call('GET', '/api/me/lifts?exercise=Press%20banca', undefined, pedro)).data.length, 2);
 
-console.log('✓ Todas las pruebas del servidor pasaron (incluye Paquete 1)');
+// ===== Afluencia y regla de 70 minutos =====
+// 20. Escanear dos veces dentro de 70 min no duplica la entrada
+const before = (sqlite.prepare('SELECT COUNT(*) AS n FROM checkins').get() as any).n;
+const pq2 = (await call('GET', '/api/me/qr', undefined, pedro)).data.code;
+r = await call('POST', '/api/admin/checkin', { code: pq2 }, admin);
+assert.equal(r.data.ok, true); assert.equal(r.data.already, true);
+assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM checkins').get() as any).n, before, 'no se duplicó');
+assert.equal((await call('GET', '/api/occupancy', undefined, pedro)).data.window_min, 70);
+
+// 21. Pasados 70 minutos, la persona se libera del aforo pero el registro queda
+sqlite.prepare("UPDATE checkins SET created_at = ?").run(new Date(Date.now() - 71 * 60000).toISOString());
+assert.equal((await call('GET', '/api/occupancy', undefined, pedro)).data.now, 0);
+assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM checkins').get() as any).n, before, 'el registro sigue guardado');
+
+// 22. Afluencia de un día fijo, zona horaria de Chile (UTC-3 → tz=180)
+sqlite.exec('DELETE FROM checkins');
+const ids = (sqlite.prepare("SELECT id FROM users WHERE role = 'member'").all() as any[]).map((x) => x.id);
+const at = (localDay: string, hhmm: string) => new Date(`${localDay}T${hhmm}:00-03:00`).toISOString();
+const ins = (u: string, t: string) => sqlite.prepare('INSERT INTO checkins (id, user_id, scanned_by, created_at) VALUES (?, ?, NULL, ?)').run(crypto.randomUUID(), u, t);
+const D = '2026-11-30'; // lunes
+ins(ids[0], at(D, '07:05')); ins(ids[1], at(D, '07:20')); ins(ids[2], at(D, '07:50'));
+ins(ids[0], at(D, '19:10')); ins(ids[1], at(D, '19:40'));
+ins(ids[2], at('2026-11-29', '23:30')); // entró anoche: sigue dentro a las 00:00 del lunes
+ins(ids[0], at('2026-11-23', '07:15')); ins(ids[1], at('2026-11-23', '07:30')); // lunes anterior
+r = await call('GET', `/api/admin/traffic?tz=180&date=${D}`, undefined, admin);
+const t = r.data;
+assert.equal(t.date, D); assert.equal(t.is_today, false); assert.equal(t.stay_min, 70);
+assert.equal(t.total_entries, 5); assert.equal(t.unique_people, 3);
+assert.equal(t.hourly[7], 3); assert.equal(t.hourly[19], 2); assert.equal(t.peak_hour, 7);
+assert.equal(t.occupancy.length, 96, 'un punto cada 15 min');
+assert.equal(t.occupancy[0].n, 1, 'a medianoche seguía 1 persona de la noche anterior');
+assert.equal(t.occupancy.find((o: any) => o.minute === 8 * 60).n, 3, 'a las 08:00 hay 3 dentro');
+assert.equal(t.occupancy.find((o: any) => o.minute === 8 * 60 + 30).n, 1, 'a las 08:30 ya salieron 2 (70 min)');
+assert.equal(t.max_occupancy.n, 3);
+assert.equal(t.weeks_in_avg, 1); assert.equal(t.avg_hourly[7], 2);
+assert.equal(t.last30.length, 30); assert.equal(t.last30[29].date, D); assert.equal(t.last30[29].entries, 5);
+assert.equal(t.last30.find((x: any) => x.date === '2026-11-29').entries, 1);
+assert.equal((await call('GET', `/api/admin/traffic?tz=180&date=${D}`, undefined, pedro)).status, 403);
+r = await call('GET', '/api/admin/traffic?tz=180&date=2999-01-01', undefined, admin);
+assert.equal(r.data.is_today, true, 'una fecha futura muestra hoy');
+
+console.log('✓ Todas las pruebas del servidor pasaron (Paquete 1 + afluencia)');

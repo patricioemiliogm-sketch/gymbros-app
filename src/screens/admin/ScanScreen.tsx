@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Icon } from '../../components/Icon';
 import { Body, Button, Title } from '../../components/ui';
 import { api, CheckinResult, errorText } from '../../lib/api';
+import { time } from '../../lib/format';
 import { colors, fonts } from '../../theme';
 
 type Result = CheckinResult;
@@ -70,7 +71,11 @@ export default function ScanScreen() {
             <Text style={st.resultTitle}>{result.ok ? 'BIENVENIDO' : 'ACCESO DENEGADO'}</Text>
             {result.name ? <Text style={st.resultName}>{result.name}</Text> : null}
             <Body style={{ color: colors.muted, textAlign: 'center' }}>
-              {result.ok ? `${result.plan ?? 'Plan Bro'} · entrada registrada` : result.reason}
+              {result.ok
+                ? result.already
+                  ? `Ya estaba registrado desde las ${result.since ? time(result.since) : ''}. No se cuenta dos veces.`
+                  : `${result.plan ?? 'Plan Bro'} · entrada registrada`
+                : result.reason}
             </Body>
             <Button title="ESCANEAR OTRO" onPress={() => setResult(null)} style={{ alignSelf: 'stretch' }} />
           </View>

@@ -94,7 +94,15 @@ export type Stats = {
   next_class: ClassInfo | null;
 };
 
-export type CheckinResult = { ok: boolean; name?: string; reason?: string; plan?: string; plan_until?: string | null };
+export type CheckinResult = {
+  ok: boolean;
+  name?: string;
+  reason?: string;
+  plan?: string;
+  plan_until?: string | null;
+  already?: boolean; // ya había entrado hace menos de 70 minutos
+  since?: string;
+};
 
 export type Plan = { id: string; name: string; price_clp: number; months: number; active: boolean };
 
@@ -125,3 +133,21 @@ export type LiftSummary = {
 };
 
 export type Lift = { id: string; exercise: string; weight_kg: number; reps: number; created_at: string };
+
+export type Traffic = {
+  date: string;
+  today: string;
+  is_today: boolean;
+  stay_min: number;
+  capacity: number | null;
+  total_entries: number;
+  unique_people: number;
+  now_inside: number | null;
+  hourly: number[];
+  peak_hour: number | null;
+  occupancy: { minute: number; n: number }[];
+  max_occupancy: { n: number; minute: number };
+  avg_hourly: number[] | null;
+  weeks_in_avg: number;
+  last30: { date: string; entries: number }[];
+};
