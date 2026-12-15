@@ -1,4 +1,4 @@
-// Identidad GYM BROS: negro y blanco del logo + naranja suave de acento.
+// Identidad GYM BROS: negro y blanco del logo + el naranjo de la empresa (el mismo de la página web).
 export const colors = {
   bg: '#0B0B0B',
   card: '#161616',
@@ -8,9 +8,11 @@ export const colors = {
   text: '#FFFFFF',
   muted: '#A3A3A3',
   dim: '#8A8A8A',
-  accent: '#E8915A',
-  accentSoft: 'rgba(232, 145, 90, 0.35)',
-  accentFaint: 'rgba(232, 145, 90, 0.12)',
+  accent: '#FF6A0C',
+  accentDark: '#DD5C09',
+  accentBar: 'rgba(255, 106, 12, 0.72)',
+  accentSoft: 'rgba(255, 106, 12, 0.4)',
+  accentFaint: 'rgba(255, 106, 12, 0.12)',
   onAccent: '#0B0B0B',
   success: '#4CC38A',
   danger: '#E5484D',

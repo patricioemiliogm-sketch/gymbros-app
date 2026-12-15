@@ -233,4 +233,60 @@ assert.equal((await call('GET', `/api/admin/traffic?tz=180&date=${D}`, undefined
 r = await call('GET', '/api/admin/traffic?tz=180&date=2999-01-01', undefined, admin);
 assert.equal(r.data.is_today, true, 'una fecha futura muestra hoy');
 
-console.log('✓ Todas las pruebas del servidor pasaron (Paquete 1 + afluencia)');
+// ===== Reporte de entradas y Excel =====
+// 23. Entradas nuevas guardan si fueron por QR o manual
+sqlite.exec('DELETE FROM checkins');
+const sofia = (await call('POST', '/api/auth/login', { email: 'sofia@correo.cl', password: '123456' })).data;
+const sq = (await call('GET', '/api/me/qr', undefined, sofia.token)).data.code;
+assert.equal((await call('POST', '/api/admin/checkin', { code: sq }, admin)).data.ok, true);
+assert.equal((sqlite.prepare('SELECT method FROM checkins').get() as any).method, 'qr');
+sqlite.exec('DELETE FROM checkins');
+ins(ids[0], at('2026-12-01', '07:05')); ins(ids[1], at('2026-12-01', '07:40')); ins(ids[0], at('2026-12-02', '19:15'));
+ins(ids[2], at('2026-11-30', '23:59')); // fuera del rango
+ins(ids[1], at('2026-12-03', '00:10')); // fuera del rango
+sqlite.prepare("UPDATE checkins SET method = 'qr', scanned_by = ?").run(adminId);
+
+// 24. Vista previa (solo admin)
+r = await call('GET', '/api/admin/checkins?tz=180&from=2026-12-01&to=2026-12-02', undefined, admin);
+assert.equal(r.data.total, 3); assert.equal(r.data.unique_people, 2);
+assert.equal(r.data.rows[0].created_at, at('2026-12-02', '19:15'), 'la más reciente primero');
+assert.equal((await call('GET', '/api/admin/checkins?tz=180&from=2026-12-01&to=2026-12-02', undefined, pedro)).status, 403);
+assert.equal((await call('GET', '/api/admin/checkins?tz=180&from=2026-12-02&to=2026-12-01', undefined, admin)).data.total, 3, 'fechas al revés se ordenan');
+assert.equal((await call('GET', '/api/admin/checkins?tz=180&from=2024-01-01&to=2026-12-01', undefined, admin)).status, 400);
+
+// 25. Excel
+const xres = await worker.fetch(new Request('https://gymbros.test/api/admin/export?tz=180&from=2026-12-01&to=2026-12-02', { headers: { Authorization: `Bearer ${admin}` } }), env);
+assert.equal(xres.status, 200);
+assert.match(xres.headers.get('Content-Type')!, /spreadsheetml/);
+assert.match(xres.headers.get('Content-Disposition')!, /GYMBROS-entradas-2026-12-01-al-2026-12-02\.xlsx/);
+const { writeFileSync } = await import('node:fs');
+writeFileSync('/tmp/gymbros-reporte.xlsx', new Uint8Array(await xres.arrayBuffer()));
+const noAuth = await worker.fetch(new Request('https://gymbros.test/api/admin/export?tz=180'), env);
+assert.equal(noAuth.status, 401);
+const asMember = await worker.fetch(new Request('https://gymbros.test/api/admin/export?tz=180', { headers: { Authorization: `Bearer ${pedro}` } }), env);
+assert.equal(asMember.status, 403);
+
+// 26. PDF
+const pres = await worker.fetch(new Request('https://gymbros.test/api/admin/export?tz=180&from=2026-12-01&to=2026-12-02&format=pdf', { headers: { Authorization: `Bearer ${admin}` } }), env);
+assert.equal(pres.status, 200);
+assert.equal(pres.headers.get('Content-Type'), 'application/pdf');
+assert.match(pres.headers.get('Content-Disposition')!, /GYMBROS-entradas-2026-12-01-al-2026-12-02\.pdf/);
+const pdfBytes = new Uint8Array(await pres.arrayBuffer());
+assert.equal(new TextDecoder().decode(pdfBytes.slice(0, 8)), '%PDF-1.4');
+writeFileSync('/tmp/gymbros-reporte.pdf', pdfBytes);
+const pdfMember = await worker.fetch(new Request('https://gymbros.test/api/admin/export?tz=180&format=pdf', { headers: { Authorization: `Bearer ${pedro}` } }), env);
+assert.equal(pdfMember.status, 403);
+
+// 27. Filtrar por alumno
+r = await call('GET', `/api/admin/checkins?tz=180&from=2026-12-01&to=2026-12-02&user=${ids[0]}`, undefined, admin);
+assert.equal(r.data.total, 2); assert.equal(r.data.unique_people, 1); assert.ok(r.data.who);
+assert.equal((await call('GET', '/api/admin/checkins?tz=180&user=no-existe', undefined, admin)).status, 404);
+const fx = await worker.fetch(new Request(`https://gymbros.test/api/admin/export?tz=180&from=2026-12-01&to=2026-12-02&user=${ids[0]}`, { headers: { Authorization: `Bearer ${admin}` } }), env);
+assert.equal(fx.status, 200);
+assert.match(fx.headers.get('Content-Disposition')!, /filename="GYMBROS-entradas-[A-Za-z0-9-]+-2026-12-01-al-2026-12-02\.xlsx"/);
+writeFileSync('/tmp/gymbros-reporte-alumno.xlsx', new Uint8Array(await fx.arrayBuffer()));
+const fp = await worker.fetch(new Request(`https://gymbros.test/api/admin/export?tz=180&from=2026-12-01&to=2026-12-02&user=${ids[0]}&format=pdf`, { headers: { Authorization: `Bearer ${admin}` } }), env);
+assert.equal(fp.status, 200);
+writeFileSync('/tmp/gymbros-reporte-alumno.pdf', new Uint8Array(await fp.arrayBuffer()));
+
+console.log('✓ Todas las pruebas del servidor pasaron (Paquete 1 + afluencia + reporte Excel y PDF + filtro por alumno)');

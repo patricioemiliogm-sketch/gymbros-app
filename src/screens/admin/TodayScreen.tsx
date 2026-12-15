@@ -164,7 +164,8 @@ export default function TodayScreen() {
           </Card>
 
           <Card style={{ padding: 0, gap: 0, overflow: 'hidden' }}>
-            <Row first title="Planes y ajustes" subtitle="Precios, duración y aforo máximo" onPress={() => nav.navigate('Plans')} />
+            <Row first title="Reporte de entradas (Excel o PDF)" subtitle="Quién vino, qué día y a qué hora · descargar" onPress={() => nav.navigate('Report')} />
+            <Row title="Planes y ajustes" subtitle="Precios, duración y aforo máximo" onPress={() => nav.navigate('Plans')} />
           </Card>
         </>
       ) : null}

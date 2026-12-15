@@ -31,7 +31,7 @@ export function BarChart({ values, labels, height = 150, highlight = null, avera
                 style={[
                   st.bar,
                   { height: `${Math.max(v > 0 ? 3 : 0, h)}%` },
-                  i === highlight ? { backgroundColor: colors.accent } : v > 0 ? { backgroundColor: colors.accentSoft } : null,
+                  i === highlight ? { backgroundColor: colors.accent } : v > 0 ? { backgroundColor: colors.accentBar } : null,
                 ]}
               />
               {avg != null && avg > 0 ? <View style={[st.avg, { bottom: `${(avg / max) * 85}%` }]} /> : null}

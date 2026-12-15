@@ -57,6 +57,34 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
   return data as T;
 }
 
+// Descarga un archivo protegido (el reporte en Excel o PDF). Solo en la versión web.
+export async function downloadFile(path: string, fallbackName: string) {
+  if (Platform.OS !== 'web') throw new ApiError(0, 'La descarga está disponible en la versión web (computador o navegador).');
+  let res: Response;
+  try {
+    res = await fetch(BASE + path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  } catch {
+    throw new ApiError(0, 'Sin conexión. Revisa tu internet.');
+  }
+  if (!res.ok) {
+    let msg = 'No se pudo descargar';
+    try {
+      msg = (await res.json()).error ?? msg;
+    } catch {}
+    throw new ApiError(res.status, msg);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return name;
+}
+
 // Minutos de diferencia con UTC (Chile ≈ 180), para calcular "hoy" y "esta semana"
 export const tz = () => new Date().getTimezoneOffset();
 
@@ -150,4 +178,13 @@ export type Traffic = {
   avg_hourly: number[] | null;
   weeks_in_avg: number;
   last30: { date: string; entries: number }[];
+};
+
+export type CheckinReport = {
+  from: string;
+  to: string;
+  who: string | null;
+  total: number;
+  unique_people: number;
+  rows: { created_at: string; full_name: string; email: string; method: string | null; scanned_by_name: string | null }[];
 };

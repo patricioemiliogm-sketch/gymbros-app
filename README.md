@@ -112,7 +112,7 @@ wrangler.jsonc                Configuración de Cloudflare
 - **Seguridad:** claves con PBKDF2-SHA256 (100.000 iteraciones), sesión con token HS256 de 30 días, QR firmado con HMAC y válido 90 s, permisos de admin revisados en el servidor en cada pedido.
 - **Probar el servidor:** `npm run test:server` (Node 22+, usa SQLite en memoria).
 - **Desarrollo local:** `npm install`, `npm run build:web`, crear `.dev.vars` con `JWT_SECRET=...` y `SETUP_KEY=...`, y `npx wrangler dev`.
-- **Colores:** `src/theme.ts` (`accent: #E8915A`). Diseño en Claude Design.
+- **Colores:** `src/theme.ts` (`accent: #FF6A0C`, el naranjo de la web). Diseño en Claude Design.
 
 ## Pendiente para próximas versiones
 - Pagos en línea (Webpay / Mercado Pago).

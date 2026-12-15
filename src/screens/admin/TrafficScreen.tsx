@@ -1,9 +1,9 @@
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import React, { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { BarChart } from '../../components/BarChart';
 import { Icon } from '../../components/Icon';
-import { Body, Card, Label, Screen } from '../../components/ui';
+import { Body, Button, Card, Label, Screen } from '../../components/ui';
 import { api, Traffic, tz } from '../../lib/api';
 import { addDays, dateLong, parseDate, toISODate } from '../../lib/format';
 import { colors, fonts } from '../../theme';
@@ -14,6 +14,8 @@ const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:
 
 // Afluencia del gym: cuánta gente entra y a qué hora, en vivo y con historial
 export default function TrafficScreen() {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const navigation = useNavigation<any>();
   const [date, setDate] = useState<string | null>(null); // null = hoy
   const [d, setD] = useState<Traffic | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -154,6 +156,8 @@ export default function TrafficScreen() {
               Total: {d.last30.reduce((a, x) => a + x.entries, 0)} entradas. Toca una barra para ver ese día.
             </Body>
           </Card>
+
+          <Button title="Descargar reporte (Excel o PDF)" icon="chart" variant="outline" onPress={() => navigation.navigate('Report')} />
         </>
       ) : null}
     </Screen>
